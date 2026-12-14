@@ -1,0 +1,73 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ "**" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.5'
+          channel: 'stable'
+          cache: true
+
+      - name: Generate Android platform files and clean test folder
+        run: |
+          flutter create --platforms=android --project-name bynbuild_ahmed .
+          rm -rf test
+
+      - name: Configure Android permissions and build settings
+        run: |
+          python3 -c '
+          from pathlib import Path
+
+          manifest_path = Path("android/app/src/main/AndroidManifest.xml")
+          if manifest_path.exists():
+              content = manifest_path.read_text(encoding="utf-8")
+              if "android.permission.INTERNET" not in content:
+                  content = content.replace(
+                      "<manifest ",
+                      "<manifest \n    xmlns:tools=\"http://schemas.android.com/tools\" ",
+                      1,
+                  ) if "xmlns:tools=" not in content else content
+                  content = content.replace(
+                      "<application",
+                      "<uses-permission android:name=\"android.permission.INTERNET\" />\n    <application",
+                      1,
+                  )
+              if "android:label=" in content:
+                  import re
+                  content = re.sub(
+                      r"android:label=\"[^\"]*\"",
+                      "android:label=\"حاسبة الاستثمار\"",
+                      content,
+                      count=1,
+                  )
+              manifest_path.write_text(content, encoding="utf-8")
+          '
+
+      - name: Get dependencies
+        run: flutter pub get
+
+      - name: Build release APK
+        run: flutter build apk --release
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: livestock-roi-calculator-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
